@@ -1,0 +1,105 @@
+name: APK Android
+
+# Se lanza a mano: pestaña Actions → "APK Android" → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # para publicar el Release con el APK
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_PATH: ${{ github.workspace }}/../release.p12
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Comprobar código (tipos y lint)
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+
+      # Android exige que cada actualización tenga un versionCode mayor.
+      - name: Fijar versionCode = nº de ejecución
+        run: |
+          node -e '
+            const fs = require("fs");
+            const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            app.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2));
+          '
+
+      - name: Generar proyecto Android nativo
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Preparar keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secret ANDROID_KEYSTORE_BASE64 (ver README)"; exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+
+      - name: Compilar APK firmado
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        # Solo arm64-v8a (todos los móviles actuales): APK más pequeño y compilación más rápida.
+        run: |
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEYSTORE_PASSWORD"
+
+      # Garantiza que el APK va firmado con NUESTRA clave (no la de debug):
+      # si no, las actualizaciones obligarían a desinstalar y se perderían los datos.
+      - name: Verificar firma
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          expected=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            | grep -m1 'SHA256:' | sed 's/.*SHA256: //; s/://g' | tr 'A-F' 'a-f')
+          actual=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | sed 's/.*: //')
+          echo "esperado: $expected"; echo "real:     $actual"
+          [ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "::error::El APK no está firmado con la clave de release"; exit 1; }
+          cp "$APK" "curro-${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" "curro-${GITHUB_RUN_NUMBER}.apk" \
+            --title "Curro · build ${GITHUB_RUN_NUMBER}" \
+            --notes "APK generado desde ${GITHUB_SHA::7}. Ábrelo desde el móvil para instalar o actualizar."
+
+      - name: Borrar keystore
+        if: always()
+        run: rm -f "$KEYSTORE_PATH"

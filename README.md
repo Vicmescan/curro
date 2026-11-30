@@ -1,56 +1,58 @@
-# Welcome to your Expo app 👋
+# Curro
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+App personal (Expo + TypeScript) para ver ofertas de empleo combinando APIs públicas.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Probar en el móvil
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Escanea el QR con **Expo Go** (Android) o con la cámara (iOS). Móvil y ordenador en la misma red;
+si no, `npx expo start --tunnel`.
 
-### Other setup steps
+## APK para Android (GitHub Actions)
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+El workflow [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) compila y firma el APK
+y lo publica como Release. No hace falta cuenta de Expo.
 
-## Learn more
+**Configuración (una vez):** en GitHub → *Settings → Secrets and variables → Actions*, crear:
 
-To learn more about developing your project with Expo, look at the following resources:
+| Secret | Valor |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | keystore PKCS12 en base64, una sola línea |
+| `ANDROID_KEYSTORE_PASSWORD` | contraseña del keystore (también la de la clave) |
+| `ANDROID_KEY_ALIAS` | alias de la clave (`curro`) |
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+**Compilar:** pestaña *Actions → APK Android → Run workflow*. En ~15 min aparece un Release
+`build-N` con `curro-N.apk`. Abrirlo desde el móvil para instalar o actualizar.
 
-## Join the community
+Todas las versiones deben firmarse con el mismo keystore: si cambia, Android obliga a desinstalar
+(y se pierden favoritos, descartadas y presets).
 
-Join our community of developers creating universal apps.
+## Fuentes
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Todas públicas y sin API key (verificadas el 2026-11-30).
+
+| Fuente | Notas |
+| --- | --- |
+| Bundesagentur für Arbeit | Búsqueda en `/pc/v6/jobs` (v4 devuelve 403). Detalle en `/pc/v4/jobdetails/{base64}`. Remoto = búsqueda nacional + `homeofficemoeglich`. |
+| Arbeitnow | Ignora `search`/`remote`: filtrado en cliente. 3 páginas de API por página de la app. Límite 50 req/min. |
+| Himalayas | Solo remoto. `q` + `country=Germany`, 20 por página. Trae el nivel clasificado. |
+| Jobicy | Solo remoto. `geo=germany` + `tag`, paginación por cursor. Piden citar la fuente (la app enlaza a la oferta original). |
+| Greenhouse / Lever / Ashby | Por empresa, desde Ajustes → "Empresas que sigo" (se puede pegar la URL del tablón). |
+
+Descartadas: Adzuna (pide datos bancarios para las keys) y Remotive (búsqueda poco fiable, máx. 4 peticiones/día).
+
+## Estructura
+
+```
+src/
+  app/                 rutas (Expo Router)
+  sources/             un adaptador por fuente → modelo común Job
+  search/              agregación (paralelo, dedupe, orden) y hooks de TanStack Query
+  lib/                 texto/HTML, seniority, relevancia, fechas, http, store persistente
+  state/               favoritos, descartadas, vistas, presets (AsyncStorage)
+  components/
+```
