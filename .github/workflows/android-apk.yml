@@ -63,6 +63,16 @@ jobs:
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
 
+      # Falla en segundos (y no tras 10 min de Gradle) si la clave, la contraseña o el alias no cuadran.
+      - name: Comprobar keystore
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" \
+            || { echo "::error::Java no puede leer el keystore con esa contraseña/alias (revisa los secrets)"; exit 1; }
+
       - name: Compilar APK firmado
         working-directory: android
         env:
