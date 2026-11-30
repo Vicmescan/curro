@@ -66,9 +66,13 @@ jobs:
       # Falla en segundos (y no tras 10 min de Gradle) si la clave, la contraseña o el alias no cuadran.
       - name: Comprobar keystore
         env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        # Diagnóstico sin revelar secretos: tamaño y huella del keystore y longitud de cada valor.
         run: |
+          ks_hash=$(sha256sum "$KEYSTORE_PATH" | cut -c1-16)
+          echo "::notice title=Diagnóstico keystore::bytes=$(wc -c < "$KEYSTORE_PATH") sha256=${ks_hash} base64_len=${#ANDROID_KEYSTORE_BASE64} pass_len=${#ANDROID_KEYSTORE_PASSWORD} alias_len=${#ANDROID_KEY_ALIAS}"
           keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" \
             || { echo "::error::Java no puede leer el keystore con esa contraseña/alias (revisa los secrets)"; exit 1; }
